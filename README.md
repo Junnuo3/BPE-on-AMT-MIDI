@@ -1,6 +1,8 @@
 # More Music per Token: Byte-Pair Encoding for Fast, Long-Form Text-to-MIDI
 
-Junnuo Wang and Shih-Lun Wu
+Junnuo Wang<sup>1</sup>, Shih-Lun Wu<sup>2</sup>
+
+<sup>1</sup>New York University &nbsp; <sup>2</sup>Massachusetts Institute of Technology
 
 [Blog post](https://junnuo3.github.io/BPE-on-AMT-MIDI/blog/) · [Live demo](https://jw6641--bpeyarn-live-web.us-east.modal.run/) · [Audio samples](https://junnuo3.github.io/BPE-on-AMT-MIDI/) · [Model](https://huggingface.co/Junnuo/BPE-on-AMT-MIDI)
 

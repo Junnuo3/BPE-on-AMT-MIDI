@@ -38,6 +38,12 @@ header.top { text-align: center; margin-bottom: 36px; }
 h1 { font-family: var(--font-display); font-weight: 600; color: var(--ink-strong); font-size: clamp(1.9rem, 4.6vw, 3rem);
   letter-spacing: -0.02em; line-height: 1.15; margin: 0 0 14px; text-wrap: balance; }
 .lede { color: var(--ink-soft); font-size: 1.07rem; max-width: 680px; margin: 0 auto; }
+.cta-row { margin: 22px 0 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 14px; }
+.cta { font: 600 1rem/1 var(--font-body); color: #fff; text-decoration: none; border-radius: 12px; padding: 13px 22px;
+  background: linear-gradient(135deg, var(--chip-on-a), var(--chip-on-b)); box-shadow: 0 4px 10px -2px #1e3a8a55; }
+.cta:hover { filter: brightness(1.12); }
+.cta:focus-visible { outline: 2px solid #4299e1; outline-offset: 2px; }
+.cta-note { color: var(--ink-soft); font-size: 0.9rem; }
 
 .panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 16px; padding: clamp(18px, 4vw, 36px);
   box-shadow: 0 4px 6px -1px #0000001a, 0 2px 4px -1px #0000000f; margin-bottom: 32px; }
@@ -108,6 +114,8 @@ footer { color: var(--ink-soft); font-size: 0.84rem; text-align: center; max-wid
     <p class="lede">Caption-to-MIDI samples from our BPE model (SmolLM2-135M), the same model trained without BPE, and
       MIDI-LLM (Llama-3.2-1B), each generated with its own sampling settings and rendered through the same synthesizer
       and SoundFont.</p>
+    <p class="cta-row"><a class="cta" href="https://jw6641--bpeyarn-live-web.us-east.modal.run/">Try the live demo</a>
+      <span class="cta-note">Our long-context BPE + YaRN model: describe any piece, up to 5 minutes long</span></p>
   </header>
 
   <section class="panel" aria-labelledby="listen-h">

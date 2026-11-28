@@ -11,6 +11,7 @@ compare the generated music.
 **Question.** Can reducing the number of tokens per MIDI note through BPE improve the
 quality of caption-conditioned MIDI generation?
 
+- Live demo, long-context BPE + YaRN model: [try it in the browser](https://jw6641--bpeyarn-live-web.us-east.modal.run/)
 - Listening examples, BPE vs MIDI-LLM: [demo page](https://junnuo3.github.io/BPE-on-AMT-MIDI/)
 - Checkpoints: [huggingface.co/Junnuo/BPE-on-AMT-MIDI](https://huggingface.co/Junnuo/BPE-on-AMT-MIDI)
 

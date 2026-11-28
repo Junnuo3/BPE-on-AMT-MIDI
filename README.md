@@ -1,4 +1,8 @@
-# BPE on AMT MIDI
+# More Music per Token: Byte-Pair Encoding for Fast, Long-Form Text-to-MIDI
+
+Junnuo Wang and Shih-Lun Wu
+
+[Blog post](https://junnuo3.github.io/BPE-on-AMT-MIDI/blog/) · [Live demo](https://jw6641--bpeyarn-live-web.us-east.modal.run/) · [Audio samples](https://junnuo3.github.io/BPE-on-AMT-MIDI/) · [Model](https://huggingface.co/Junnuo/BPE-on-AMT-MIDI)
 
 This repository studies byte-pair encoding (BPE) over note-level MIDI tokens for
 text-to-MIDI generation with a small language model. Each note is written as five
@@ -10,10 +14,6 @@ compare the generated music.
 
 **Question.** Can reducing the number of tokens per MIDI note through BPE improve the
 quality of caption-conditioned MIDI generation?
-
-- Live demo, long-context BPE + YaRN model: [try it in the browser](https://jw6641--bpeyarn-live-web.us-east.modal.run/)
-- Listening examples, BPE vs MIDI-LLM: [demo page](https://junnuo3.github.io/BPE-on-AMT-MIDI/)
-- Checkpoints: [huggingface.co/Junnuo/BPE-on-AMT-MIDI](https://huggingface.co/Junnuo/BPE-on-AMT-MIDI)
 
 ## Representation
 
@@ -99,17 +99,59 @@ audio, with 64 positions per bar.
 
 ## Results
 
-On the test split:
+On the test split, as mean ± standard deviation over three sampling seeds (FAD and chroma JS
+weight every song equally):
 
 | Model | FAD ↓ | CLAP ↑ | Chroma JS ↓ | Groove-bar JS ↓ |
 |---|---|---|---|---|
-| No BPE | 0.551 | 0.296 | 0.126 | 0.252 |
-| BPE | **0.446** | **0.299** | **0.111** | **0.201** |
+| No BPE | 0.203 ± 0.012 | 0.296 ± 0.002 | 0.145 ± 0.019 | 0.231 ± 0.011 |
+| BPE | **0.191 ± 0.012** | **0.302 ± 0.003** | **0.102 ± 0.004** | **0.202 ± 0.019** |
+
+## Long context: BPE + YaRN
+
+The BPE model is extended from 2,048 to 32,768 tokens with YaRN and fine-tuned on whole
+songs (`bpe_yarn` on Hugging Face; `python generate.py --variant bpe_yarn --prompt "..."`).
+
+| Setting | Value |
+|---|---|
+| Init | BPE stage 2 |
+| Context | 32,768 tokens; YaRN factor 16 over the original 2,048 |
+| Data | Whole songs with captions, cropped to 32,768 tokens, with a segment marker at each 100 s chunk boundary; half use anticipation; 1 in 4 microbatches from the short excerpts |
+| Steps | 20,000 at learning rate 3e-4 |
+
+Whole pieces, on the test split (three seeds):
+
+| Model | Context | Median length | FAD ↓ | CLAP ↑ | Chroma JS ↓ | Groove-bar JS ↓ |
+|---|---|---|---|---|---|---|
+| BPE | 2K | 21 s | **0.191 ± 0.012** | **0.302 ± 0.003** | **0.102 ± 0.004** | 0.202 ± 0.019 |
+| BPE + YaRN | 32K | **119 s** | 0.334 ± 0.012 | 0.278 ± 0.002 | 0.241 ± 0.006 | **0.175 ± 0.021** |
+
+The real test songs have a median length of 195 s.
+
+30 s crops from the start, middle and end of long-form generations, each compared with the
+same crop of the real songs. The baselines generate with a sliding window (about 50% overlap)
+to the length of the real song; BPE + YaRN generates within its native 32K context.
+
+| Crop | Model | FAD ↓ | CLAP ↑ | Chroma JS ↓ | Groove-bar JS ↓ |
+|---|---|---|---|---|---|
+| Start | No BPE | 0.184 | 0.275 | 0.241 | 0.407 |
+| | BPE | 0.183 | **0.284** | 0.119 | 0.351 |
+| | MIDI-LLM | 0.140 | 0.270 | 0.113 | 0.237 |
+| | BPE + YaRN | **0.055** | 0.260 | **0.102** | **0.138** |
+| Middle | No BPE | 0.630 | 0.215 | 0.372 | 0.510 |
+| | BPE | 0.927 | 0.237 | **0.229** | 0.346 |
+| | MIDI-LLM | 0.444 | 0.227 | 0.247 | 0.397 |
+| | BPE + YaRN | **0.230** | **0.240** | 0.249 | **0.176** |
+| End | No BPE | 0.675 | 0.194 | 0.386 | 0.507 |
+| | BPE | 1.007 | **0.214** | **0.242** | 0.346 |
+| | MIDI-LLM | 0.752 | 0.198 | 0.307 | 0.421 |
+| | BPE + YaRN | **0.521** | 0.203 | 0.315 | **0.192** |
 
 ## References
 
 - Thickstun, Hall, Donahue, Liang. *Anticipatory Music Transformer.* TMLR, 2024.
 - Wu, Kim, Huang. *MIDI-LLM: Adapting Large Language Models for Text-to-MIDI Music Generation.* arXiv:2511.03942, 2025.
+- Peng, Quesnelle, Fan, Shippole. *YaRN: Efficient Context Window Extension of Large Language Models.* ICLR, 2024.
 - Melechovsky, Roy, Herremans. *MidiCaps: A Large-scale MIDI Dataset with Text Captions.* ISMIR, 2024.
 - Raffel. *Learning-Based Methods for Comparing Sequences, with Applications to Audio-to-MIDI Alignment and Matching* (Lakh MIDI Dataset). PhD thesis, 2016.
 - Lee et al. *GigaMIDI Dataset with Features for Expressive Music Performance Detection.* TISMIR, 2025.

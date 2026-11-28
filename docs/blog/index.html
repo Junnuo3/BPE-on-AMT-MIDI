@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>More Music per Token: Byte-Pair Encoding for Fast, Long-Form Text-to-MIDI</title>
+<meta name="description" content="Byte-pair encoding within each note of AMT MIDI tokens: 2.87 tokens per note instead of 5, better text-to-MIDI quality and 1.9x faster generation with a 135M model, and whole-song generation with YaRN.">
+<meta property="og:title" content="More Music per Token: Byte-Pair Encoding for Fast, Long-Form Text-to-MIDI">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://junnuo3.github.io/BPE-on-AMT-MIDI/blog/fig1_nll_vs_position.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap">
+<style>
+/* One light reading column, in the type of the audio-samples page (Playfair headings, Inter text).
+   Deliberately light-only. */
+:root {
+  --ground: #fbfaf8; --paper: #ffffff; --line: #e5e7eb; --line-soft: #f0efed;
+  --ink: #2d3748; --ink-strong: #1a202c; --ink-soft: #64707f;
+  --accent: #1e40af; --accent-soft: #eef2fb;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-body: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.72 var(--font-body);
+  -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 56px 20px 72px; }
+header { text-align: center; margin-bottom: 40px; }
+h1 { font-family: var(--font-display); font-weight: 700; color: var(--ink-strong); font-size: clamp(1.9rem, 5vw, 2.7rem);
+  line-height: 1.18; letter-spacing: -0.015em; margin: 0 0 18px; text-wrap: balance; }
+.authors { color: var(--ink); font-size: 1.05rem; margin: 0 0 14px; }
+.links { margin: 0; font-weight: 600; font-size: 0.98rem; color: var(--ink-soft); }
+.links a { color: var(--accent); text-decoration: none; }
+.links a:hover { text-decoration: underline; }
+.links span { margin: 0 6px; }
+h2 { font-family: var(--font-display); font-weight: 700; color: var(--ink-strong); font-size: 1.65rem; line-height: 1.25;
+  margin: 2.4em 0 0.6em; padding-top: 0.4em; border-top: 1px solid var(--line); }
+h3 { font-family: var(--font-body); font-weight: 650; color: var(--ink-strong); font-size: 1.1rem; margin: 1.9em 0 0.4em; }
+p { margin: 0 0 1.05em; }
+.tldr { background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0;
+  padding: 16px 20px; margin: 0 0 1.6em; }
+ul { padding-left: 1.3em; margin: 0 0 1.1em; }
+li { margin: 0.35em 0; }
+strong { color: var(--ink-strong); font-weight: 650; }
+a { color: var(--accent); }
+a.cite { text-decoration: none; white-space: nowrap; }
+a.cite:hover { text-decoration: underline; }
+figure { margin: 1.8em 0; }
+figcaption { font-size: 0.9rem; color: var(--ink-soft); line-height: 1.55; }
+figure.table figcaption { margin-bottom: 10px; }
+figure.fig figcaption { margin-top: 10px; }
+.fig img { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; background: var(--paper);
+  border: 1px solid var(--line-soft); border-radius: 8px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; line-height: 1.45; font-variant-numeric: tabular-nums;
+  background: var(--paper); }
+th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--ink-strong); border-bottom: 2px solid var(--ink-strong); white-space: nowrap; }
+td.num, td:first-child { white-space: nowrap; }
+/* tables with many columns may extend past the text column on wide screens */
+figure.table.wide { width: min(980px, calc(100vw - 40px)); margin-left: calc(50% - min(490px, calc(50vw - 20px))); }
+tbody tr:last-child td { border-bottom: 2px solid var(--ink-strong); }
+tr.group td { border-top: 1.5px solid #c9ced6; }
+ol.refs { padding-left: 2.2em; font-size: 0.9rem; line-height: 1.55; color: var(--ink); }
+ol.refs li { margin: 0.45em 0; }
+ol.refs li::marker { content: "[" counter(list-item) "]  "; color: var(--ink-soft); }
+:target { scroll-margin-top: 20px; }
+li:target { background: var(--accent-soft); border-radius: 4px; }
+footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 0.88rem; text-align: center; }
+@media (max-width: 520px) { body { font-size: 16px; } .wrap { padding-top: 36px; } h2 { font-size: 1.4rem; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+<article>
+<header>
+<h1>More Music per Token: Byte-Pair Encoding for Fast, Long-Form Text-to-MIDI</h1>
+<p class="authors">Junnuo Wang and Shih-Lun Wu</p>
+<p class="links"><a href="https://jw6641--bpeyarn-live-web.us-east.modal.run/">Live demo</a> <span aria-hidden="true">·</span> <a href="https://junnuo3.github.io/BPE-on-AMT-MIDI/">Audio samples</a> <span aria-hidden="true">·</span> <a href="https://github.com/Junnuo3/BPE-on-AMT-MIDI">Code</a> <span aria-hidden="true">·</span> <a href="https://huggingface.co/Junnuo/BPE-on-AMT-MIDI">Model</a></p>
+</header>
+<p class="tldr"><strong>TL;DR.</strong> We apply byte-pair encoding (BPE) to the Anticipatory Music Transformer (AMT) tokenization <a class="cite" href="#ref-1">[1]</a>, which is also the tokenization used by MIDI-LLM <a class="cite" href="#ref-2">[2]</a>. BPE merges only the fields within each MIDI note, and reduces the average cost of a note from 5 tokens to 2.87 without losing any information. As a result, a fixed context window holds more music, and each second of music takes fewer decoding steps to generate. We train a 135M-parameter text-to-MIDI model with this tokenizer and compare it with an identical model trained on AMT tokens without BPE. The BPE model produces music with better quality and text adherence, and on one NVIDIA L40S GPU it generates music 1.9× faster than the model without BPE and 2.8× faster than the 1B-parameter MIDI-LLM. Finally, to let the model learn long-range musical structure, we extend its training sequence length 16-fold with YaRN <a class="cite" href="#ref-3">[3]</a> and fine-tune it on whole songs. This raises the median length of generated pieces from 21 s to 116 s.</p>
+<h2 id="motivation">Motivation</h2>
+<p>MIDI-LLM <a class="cite" href="#ref-2">[2]</a> showed that a text LLM can be finetuned to generate multitrack MIDI from free-form text prompts. It expands the LLM's vocabulary with MIDI tokens, continues pretraining on music-related text and MIDI data, and then finetunes on caption–MIDI pairs. Users can thus obtain editable symbolic music from plain-language prompts, and the model can be served with standard LLM inference tools.</p>
+<p>However, there are two practical limits with MIDI-LLM. First, the model is large. MIDI-LLM is built on Llama-3.2-1B <a class="cite" href="#ref-4">[4]</a>, which is costly to run on a laptop, in a browser, or inside a music application. Second, the model's context window is short relative to a song. Each MIDI note takes several tokens, so MIDI-LLM's 4K-token training sequences cover only about 30 s of music on average, while a typical song lasts around three minutes.</p>
+<p>Both limits are tied to the number of tokens needed to represent each note. With fewer tokens per note, the same context window holds a longer stretch of music, and generating each second of music takes fewer decoding steps. This matters most for a small model with a short context window. BPE is the standard way to shorten token sequences in text, so we ask whether it can also shorten MIDI token sequences, and whether shorter sequences lead to better music.</p>
+<p>In this post, we describe a BPE tokenizer built on AMT tokenization <a class="cite" href="#ref-1">[1]</a>, the note representation used by both MIDI-LLM and our models. We evaluate the tokenizer along three aspects: whether it improves the music generated by a small model, how this small model compares with MIDI-LLM, and how much faster it generates music. Finally, we combine the shorter sequences with context-length extension to train the model on whole songs, so that it can generate full-length pieces.</p>
+<h2 id="background">Background</h2>
+<h3 id="midi-tokenization">MIDI tokenization</h3>
+<p>MIDI (Musical Instrument Digital Interface) is a standard format that stores music as a sequence of note events rather than as audio. Each note records when it starts, how long it lasts, its pitch, the instrument that plays it and how loudly it is played. A MIDI file can therefore be edited note by note and rendered to audio with any synthesizer.</p>
+<p>Both MIDI-LLM and our models build on the arrival-time note representation of AMT <a class="cite" href="#ref-1">[1]</a>. In this representation, notes from all instruments are interleaved and sorted by their onset times. In our tokenization, each note has the five fields in Table 1, and each field is written as its own token.</p>
+<figure class="table"><figcaption><strong>Table 1.</strong> The five fields of a note in our tokenization. Together they form 11,289 field tokens.</figcaption><div class="scroll"><table><thead><tr><th><strong>Field</strong></th><th><strong>Resolution</strong></th><th><strong>Number of values</strong></th></tr></thead><tbody><tr><td>Onset</td><td>10 ms steps within a 100 s chunk</td><td class="num">10,000</td></tr><tr><td>Duration</td><td>10 ms steps, up to 10 s</td><td class="num">1,000</td></tr><tr><td>Pitch</td><td>MIDI pitch numbers</td><td class="num">128</td></tr><tr><td>Instrument</td><td>128 General MIDI programs, plus drums</td><td class="num">129</td></tr><tr><td>Velocity</td><td>Quantized into bins</td><td class="num">32</td></tr></tbody></table></div></figure>
+<p>Songs longer than 100 s are split into 100 s chunks, and onset values restart at 0 in each chunk.</p>
+<p>AMT can also condition on <em>anticipated</em> notes, which are notes from later in the piece given to the model as constraints. With anticipation, the model can perform music infilling conditioned on future context. Anticipated notes use a separate copy of the field vocabulary, which doubles it from 11,289 to 22,578 tokens.</p>
+<h3 id="prior-literature-on-bpe-for-symbolic-music">Prior literature on BPE for symbolic music</h3>
+<p>Symbolic music represents music as discrete musical events, such as notes, chords and bars, rather than as audio waveforms. MIDI is one type of symbolic music; other types include score formats such as MusicXML and ABC notation, as well as lead sheets.</p>
+<p>BPE has been applied to symbolic music before. Liu et al. <a class="cite" href="#ref-5">[5]</a> introduced Music BPE in SymphonyNet, which merges simultaneously sounding notes into interval- and chord-like units within the model's own multitrack representation and architecture. Fradet et al. <a class="cite" href="#ref-6">[6]</a> applied standard BPE to existing tokenizations such as REMI <a class="cite" href="#ref-7">[7]</a> and TSD <a class="cite" href="#ref-8">[8]</a>, which represent music with small vocabularies of note-attribute and time-shift tokens. They reported shorter sequences, better generation and classification performance, and faster inference.</p>
+<p>The tokenizations in these works are more restrictive than AMT tokenization. REMI and TSD express time in beats, so the input must first be quantized to a beat grid, and SymphonyNet's Music BPE is designed for its own representation and model. AMT instead encodes the absolute onset time of each note at 10 ms resolution, so it can represent any MIDI file, including unquantized performances, without beat or tempo information. In addition, in time-shift-based sequences, a merged BPE token can contain fields from several different notes. We designed a BPE tokenizer that works directly on AMT tokens, keeps every merged token within a single note, and supports AMT's anticipation.</p>
+<h2 id="bpe-for-amt-tokenization">BPE for AMT tokenization</h2>
+<p>We treat each note as a word, and its five field tokens as the letters of that word. BPE then learns which combinations of fields recur often, such that they may be combined into single tokens to improve the information efficiency of representing the full MIDI note sequence. The fields of each note are merged separately, and no merged token contains fields from different notes. Every token therefore decodes to part of exactly one note, and the original fields can always be recovered.</p>
+<h3 id="vocabulary-size-and-implementation">Vocabulary size and implementation</h3>
+<p>We learn 16,384 merges. Together with the 11,289 field tokens and a few special tokens, this gives a vocabulary of 27,677 tokens, roughly the size of the original AMT vocabulary (27,513 tokens) used by MIDI-LLM. We chose this size so that our embedding budget stays equal to MIDI-LLM's.</p>
+<p>To use standard BPE tooling, we map each field token to one Unicode private-use character, so a note becomes a five-character word. We learn the merges on 100,000 random chunks from the full Lakh MIDI Dataset (LMD-full) <a class="cite" href="#ref-9">[9]</a> and GigaMIDI <a class="cite" href="#ref-10">[10]</a>. For anticipated notes, each base character has a twin character for its anticipated copy, and every merge rule is copied onto the twins. Anticipated notes thus compress exactly like ordinary notes while keeping their own token IDs, and the full vocabulary doubles to 55,354 tokens.</p>
+<h3 id="bpe-encoding-results">BPE encoding results</h3>
+<p>Our BPE allows onset tokens to be merged, but in practice they are rarely merged: only 111 of the 16,384 merged tokens contain an onset. Each of the 10,000 onset values is too rare to pair frequently with other fields, so onset remains a standalone token in almost all notes. Table 2 shows that most merged tokens combine the other four fields. A typical note therefore becomes two tokens: [onset][duration-pitch-instrument-velocity].</p>
+<figure class="table"><figcaption><strong>Table 2.</strong> Field composition of the 16,384 merged BPE tokens.</figcaption><div class="scroll"><table><thead><tr><th><strong>Fields combined in the merged token</strong></th><th><strong>Number of merged tokens</strong></th></tr></thead><tbody><tr><td>Duration + pitch + instrument + velocity</td><td class="num">7,534</td></tr><tr><td>Duration + pitch</td><td class="num">5,386</td></tr><tr><td>Instrument + velocity</td><td class="num">2,200</td></tr><tr><td>Any combination containing onset</td><td class="num">111</td></tr><tr><td>Other combinations</td><td class="num">1,153</td></tr></tbody></table></div></figure>
+<h3 id="benefit-on-sequence-length">Benefit on sequence length</h3>
+<p>With BPE, a note costs 2.87 tokens on average, 43% fewer than the 5 tokens needed without BPE. As Table 3 shows, a 2,048-token context window with BPE holds a median of 34.3 s of music, compared with 21.4 s without BPE.</p>
+<figure class="table"><figcaption><strong>Table 3.</strong> Tokens per note and amount of music per 2,048-token window, with and without BPE. Medians over the 896 test songs.</figcaption><div class="scroll"><table><thead><tr><th><strong>Tokenization</strong></th><th><strong>BPE</strong></th><th><strong>Tokens per note</strong></th><th><strong>Music per 2,048-token window</strong></th></tr></thead><tbody><tr><td>AMT tokens</td><td class="num">✗</td><td class="num">5.00</td><td class="num">21.4 s</td></tr><tr><td>AMT tokens + BPE (ours)</td><td class="num">✓</td><td class="num">2.87</td><td class="num">34.3 s</td></tr></tbody></table></div></figure>
+<h2 id="experimental-setup">Experimental setup</h2>
+<p>We train two models with the same data, backbone and training recipe, and change only the tokenizer. The first uses our BPE tokenizer. The second, which we call <em>no-BPE</em>, is trained on AMT tokens without BPE, using 5 tokens per note (Table 1). Comparing these two models isolates the effect of BPE.</p>
+<p>We also include MIDI-LLM (1B) <a class="cite" href="#ref-2">[2]</a> as a baseline for system-wise comparison against a popular, but larger, model. MIDI-LLM is built on Llama-3.2-1B and uses AMT tokenization without BPE.</p>
+<p>Both of our models follow a training recipe adapted from MIDI-LLM <a class="cite" href="#ref-2">[2]</a>:</p>
+<ul>
+<li><strong>Backbone:</strong> SmolLM2-135M <a class="cite" href="#ref-11">[11]</a>, trained with 2,048-token windows.</li>
+<li><strong>Stage 1:</strong> continued pretraining on text from MusicPile <a class="cite" href="#ref-12">[12]</a> and MIDI from GigaMIDI <a class="cite" href="#ref-10">[10]</a>, with learning rate 3e-3.</li>
+<li><strong>Stage 2:</strong> caption-to-MIDI training on MidiCaps <a class="cite" href="#ref-13">[13]</a> captions paired with LMD-full, plus augmented excerpts re-captioned by Qwen2.5-Omni <a class="cite" href="#ref-14">[14]</a>, with learning rate 1e-3.</li>
+<li><strong>Optimization:</strong> AdamW, weight decay 0.1, constant learning rate after 200 warmup steps, bf16 precision, and about 508K tokens per step.</li>
+<li><strong>Data split:</strong> 147,198 training, 10,693 validation and 896 test files, split by the MD5 hash of each file, following AMT <a class="cite" href="#ref-1">[1]</a>.</li>
+</ul>
+<h3 id="metrics">Metrics</h3>
+<p>We follow the evaluation protocol of MIDI-LLM <a class="cite" href="#ref-2">[2]</a>. Each generated MIDI file is synthesized to audio and compared with the real test songs, which are also synthesized from MIDI. We evaluate four aspects:</p>
+<ul>
+<li><strong>FAD ↓</strong> <a class="cite" href="#ref-15">[15]</a>: Fréchet distance between VGGish <a class="cite" href="#ref-16">[16]</a> embeddings of the synthesized generated audio and the synthesized real audio. It measures overall realisticness.</li>
+<li><strong>CLAP ↑:</strong> cosine similarity between the caption and the synthesized audio, computed with the LAION-CLAP <a class="cite" href="#ref-17">[17]</a> music checkpoint. It measures text adherence.</li>
+<li><strong>Chroma JS ↓:</strong> Jensen–Shannon distance between histograms of pitch-class entropy computed over 5 s windows, adapted from the Jazz Transformer <a class="cite" href="#ref-18">[18]</a>. It measures whether the harmony is as focused or as varied as in real music.</li>
+<li><strong>Groove-bar JS ↓:</strong> Jensen–Shannon distance between histograms of bar-to-bar groove similarity, also adapted from <a class="cite" href="#ref-18">[18]</a>. Bars come from Beat This! <a class="cite" href="#ref-19">[19]</a> downbeat tracking, with 64 positions per bar. It measures whether rhythmic patterns repeat as in real music.</li>
+</ul>
+<p>When computing FAD and chroma JS, we give every song equal weight, so that long songs do not dominate the results.</p>
+<h2 id="results">Results</h2>
+<figure class="table wide"><figcaption><strong>Table 4.</strong> Quality metrics, as mean ± standard deviation over three sampling seeds. FAD and chroma JS give every song equal weight.</figcaption><div class="scroll"><table><thead><tr><th><strong>Model</strong></th><th><strong>BPE</strong></th><th><strong>Backbone</strong></th><th><strong>Size</strong></th><th><strong>FAD ↓</strong></th><th><strong>CLAP ↑</strong></th><th><strong>Chroma JS ↓</strong></th><th><strong>Groove-bar JS ↓</strong></th></tr></thead><tbody><tr><td>Ours, BPE</td><td class="num">✓</td><td>SmolLM2</td><td>135M</td><td class="num"><strong>0.191 ± 0.012</strong></td><td class="num">0.302 ± 0.003</td><td class="num">0.102 ± 0.004</td><td class="num">0.202 ± 0.019</td></tr><tr><td>No-BPE</td><td class="num">✗</td><td>SmolLM2</td><td>135M</td><td class="num">0.203 ± 0.012</td><td class="num">0.296 ± 0.002</td><td class="num">0.145 ± 0.019</td><td class="num">0.231 ± 0.011</td></tr><tr><td>MIDI-LLM <a class="cite" href="#ref-2">[2]</a></td><td class="num">✗</td><td>Llama-3.2</td><td>1B</td><td class="num">0.233 ± 0.006</td><td class="num"><strong>0.304 ± 0.001</strong></td><td class="num"><strong>0.052 ± 0.004</strong></td><td class="num"><strong>0.133 ± 0.013</strong></td></tr></tbody></table></div></figure>
+<h3 id="quality-gains-with-bpe">Quality gains with BPE</h3>
+<p>With data, backbone and training held fixed, BPE improves all four metrics over no-BPE (Table 4). The gains in chroma JS and CLAP are clear, as the ranges across seeds do not overlap. FAD and groove-bar JS also improve on average, although their ranges across seeds overlap.</p>
+<h3 id="comparison-with-1b-midi-llm">Comparison with 1B MIDI-LLM</h3>
+<p>The 135M BPE model has a better FAD than MIDI-LLM, and its text adherence is close to MIDI-LLM's (Table 4). MIDI-LLM remains clearly better on harmony and rhythm, with lower chroma JS and groove-bar JS. BPE closes part of the gap between no-BPE and MIDI-LLM on both of these metrics. The remaining gap may come from differences in backbone size and training setup, which this comparison cannot separate.</p>
+<h3 id="speed-gains-with-bpe">Speed gains with BPE</h3>
+<p>Generation speed affects how practical a text-to-MIDI model is, for example when a musician tries many prompts in a row. We timed generation on all 896 test captions with vLLM <a class="cite" href="#ref-20">[20]</a> on one NVIDIA L40S GPU. We measure throughput as seconds of music generated per second of inference time, and report medians over captions in Table 5.</p>
+<figure class="table wide"><figcaption><strong>Table 5.</strong> Generation speed on one NVIDIA L40S GPU, as medians over the 896 test captions.</figcaption><div class="scroll"><table><thead><tr><th><strong>Model</strong></th><th><strong>BPE</strong></th><th><strong>Backbone</strong></th><th><strong>Size</strong></th><th><strong>Tokens per second</strong></th><th><strong>Throughput (s of music per s)</strong></th></tr></thead><tbody><tr><td>Ours, BPE</td><td class="num">✓</td><td>SmolLM2</td><td>135M</td><td class="num"><strong>521</strong></td><td class="num"><strong>6.86</strong></td></tr><tr><td>No-BPE</td><td class="num">✗</td><td>SmolLM2</td><td>135M</td><td class="num">491</td><td class="num">3.64</td></tr><tr><td>MIDI-LLM <a class="cite" href="#ref-2">[2]</a></td><td class="num">✗</td><td>Llama-3.2</td><td>1B</td><td class="num">207</td><td class="num">2.43</td></tr></tbody></table></div></figure>
+<p>Our BPE model generates music 1.9× faster than no-BPE and 2.8× faster than MIDI-LLM, and the two speedups have different sources. BPE and no-BPE decode tokens at nearly the same rate, so the speedup over no-BPE comes from representing more music with each token. MIDI-LLM uses about 3 tokens per note, close to our 2.87, so the speedup over MIDI-LLM comes mainly from the smaller model decoding about 2.5× more tokens per second.</p>
+<h2 id="toward-full-length-songs">Toward full-length songs</h2>
+<p>Although BPE fits more music into a 2,048-token window, models trained on short windows still generate short pieces. The median generated length is 15 s for no-BPE, 21 s for BPE and 27 s for MIDI-LLM, while the real test songs have a median length of 195 s. To let the model learn long-range dependencies within a song, we extend its training sequence length and fine-tune it on whole songs.</p>
+<h3 id="extending-the-context-with-yarn">Extending the context with YaRN</h3>
+<p>We extend the model's context 16-fold, from 2,048 to 32,768 tokens, with YaRN <a class="cite" href="#ref-3">[3]</a>. Our backbone encodes token positions with rotary position embeddings (RoPE) <a class="cite" href="#ref-21">[21]</a>, and a model trained on short sequences has not seen positions far beyond its training window. YaRN rescales the rotary position encoding so that these positions stay within the range seen during training. Specifically, it interpolates the slowly rotating dimensions, keeps the fast-rotating dimensions unchanged, and adjusts the attention temperature.</p>
+<p>We then fine-tune the BPE model on whole songs with their captions, and mix in the original short excerpts so that the model keeps its ability on short inputs. We call the resulting model <em>BPE + YaRN</em>. Fine-tuning starts from the final stage-2 checkpoint and runs for 20,000 steps with learning rate 3e-4. Songs longer than 32,768 tokens are cropped, and a segment marker is inserted at each 100 s chunk boundary, where onsets restart. Half of the whole-song examples use anticipation, and one in four microbatches comes from the short-excerpt data.</p>
+<h3 id="experimental-results-with-yarn">Experimental results with YaRN</h3>
+<p>We first check whether BPE + YaRN makes use of the longer context. Each validation song is given to the models as one long sequence: the caption, followed by the song's notes from the beginning. BPE and BPE + YaRN see exactly the same tokens, while no-BPE sees the same notes without the BPE merges. Because the models spend different numbers of tokens on each note, we compare the negative log-likelihood (NLL) per note rather than per token (Figure 1).</p>
+<figure class="fig"><img src="fig1_nll_vs_position.png" alt="Validation NLL per note against token position for No-BPE, BPE and BPE + YaRN" width="936" height="664" loading="lazy"><figcaption><strong>Figure 1.</strong> Validation NLL per note against token position. The dashed line marks the 2,048-token training window of BPE and no-BPE.</figcaption></figure>
+<p>Early in the sequence, the NLL of all three models falls as more of the song becomes available as context. BPE starts lower than no-BPE, partly because each note costs it fewer tokens, so at the same position it has already seen more of the song. Past the 2,048-token training window, both 2K models degrade quickly, and BPE degrades faster. BPE + YaRN instead keeps improving across the whole range and has the lowest NLL at every position.</p>
+<p>A lower NLL on real songs does not guarantee better generated music, so we next evaluate the generated pieces directly.</p>
+<p>Fine-tuning with YaRN raises the median generated length from 21 s to 119 s, closer to the 195 s median of the real test songs (Table 6). On whole pieces, BPE + YaRN is clearly worse than plain BPE on FAD, CLAP and chroma JS. Its groove-bar JS is slightly better on average, although the ranges across seeds overlap.</p>
+<figure class="table wide"><figcaption><strong>Table 6.</strong> Effect of YaRN fine-tuning on generated length and whole-piece metrics, as mean ± standard deviation over three sampling seeds. FAD and chroma JS give every song equal weight.</figcaption><div class="scroll"><table><thead><tr><th><strong>Model</strong></th><th><strong>Context</strong></th><th><strong>Median length</strong></th><th><strong>FAD ↓</strong></th><th><strong>CLAP ↑</strong></th><th><strong>Chroma JS ↓</strong></th><th><strong>Groove-bar JS ↓</strong></th></tr></thead><tbody><tr><td>Ours, BPE</td><td>2K</td><td class="num">21 s</td><td class="num"><strong>0.191 ± 0.012</strong></td><td class="num"><strong>0.302 ± 0.003</strong></td><td class="num"><strong>0.102 ± 0.004</strong></td><td class="num">0.202 ± 0.019</td></tr><tr><td>Ours, BPE + YaRN</td><td>32K</td><td class="num"><strong>119 s</strong></td><td class="num">0.334 ± 0.012</td><td class="num">0.278 ± 0.002</td><td class="num">0.241 ± 0.006</td><td class="num"><strong>0.175 ± 0.021</strong></td></tr></tbody></table></div></figure>
+<p>Whole-piece scores mix the beginning and later parts of a piece, so they do not show where quality holds up and where it drops. To locate this, we cut 30 s crops from the start (0–30 s), the middle (centered on the midpoint) and the end (last 30 s) of each generated piece, and compare each crop with the same crop of the real songs.</p>
+<p>When generating a single window, the baselines usually stop before 30 s. To compare long-form generation on equal terms, we generate long pieces with the three baselines using a sliding window with about 50% overlap. Each round after the first keeps the most recent notes as context, filling at most half of the room available for music, and the model fills the other half with new notes. The carried-over notes are shifted to start at time 0 and re-encoded in the same way as training excerpts. For the sliding-window baselines, each piece is generated to the length of its corresponding real song. BPE + YaRN instead generates the whole piece within its native 32K context. Table 7 compares these long-form generations with BPE + YaRN at all three crop positions.</p>
+<figure class="table wide"><figcaption><strong>Table 7.</strong> 30 s crops from long-form generation, each compared with the same crop of the real songs. The baselines generate with a sliding window; BPE + YaRN generates within its native 32K context.</figcaption><div class="scroll"><table><thead><tr><th><strong>Crop</strong></th><th><strong>Model</strong></th><th><strong>BPE</strong></th><th><strong>FAD ↓</strong></th><th><strong>CLAP ↑</strong></th><th><strong>Chroma JS ↓</strong></th><th><strong>Groove-bar JS ↓</strong></th></tr></thead><tbody><tr class="group"><td>Start</td><td>No-BPE</td><td class="num">✗</td><td class="num">0.184</td><td class="num">0.275</td><td class="num">0.241</td><td class="num">0.407</td></tr><tr><td></td><td>Ours, BPE</td><td class="num">✓</td><td class="num">0.183</td><td class="num"><strong>0.284</strong></td><td class="num">0.119</td><td class="num">0.351</td></tr><tr><td></td><td>MIDI-LLM <a class="cite" href="#ref-2">[2]</a></td><td class="num">✗</td><td class="num">0.140</td><td class="num">0.270</td><td class="num">0.113</td><td class="num">0.237</td></tr><tr><td></td><td>Ours, BPE + YaRN</td><td class="num">✓</td><td class="num"><strong>0.055</strong></td><td class="num">0.260</td><td class="num"><strong>0.102</strong></td><td class="num"><strong>0.138</strong></td></tr><tr class="group"><td>Middle</td><td>No-BPE</td><td class="num">✗</td><td class="num">0.630</td><td class="num">0.215</td><td class="num">0.372</td><td class="num">0.510</td></tr><tr><td></td><td>Ours, BPE</td><td class="num">✓</td><td class="num">0.927</td><td class="num">0.237</td><td class="num"><strong>0.229</strong></td><td class="num">0.346</td></tr><tr><td></td><td>MIDI-LLM <a class="cite" href="#ref-2">[2]</a></td><td class="num">✗</td><td class="num">0.444</td><td class="num">0.227</td><td class="num">0.247</td><td class="num">0.397</td></tr><tr><td></td><td>Ours, BPE + YaRN</td><td class="num">✓</td><td class="num"><strong>0.230</strong></td><td class="num"><strong>0.240</strong></td><td class="num">0.249</td><td class="num"><strong>0.176</strong></td></tr><tr class="group"><td>End</td><td>No-BPE</td><td class="num">✗</td><td class="num">0.675</td><td class="num">0.194</td><td class="num">0.386</td><td class="num">0.507</td></tr><tr><td></td><td>Ours, BPE</td><td class="num">✓</td><td class="num">1.007</td><td class="num"><strong>0.214</strong></td><td class="num"><strong>0.242</strong></td><td class="num">0.346</td></tr><tr><td></td><td>MIDI-LLM <a class="cite" href="#ref-2">[2]</a></td><td class="num">✗</td><td class="num">0.752</td><td class="num">0.198</td><td class="num">0.307</td><td class="num">0.421</td></tr><tr><td></td><td>Ours, BPE + YaRN</td><td class="num">✓</td><td class="num"><strong>0.521</strong></td><td class="num">0.203</td><td class="num">0.315</td><td class="num"><strong>0.192</strong></td></tr></tbody></table></div></figure>
+<p>Compared with sliding-window generation from the baselines, BPE + YaRN has the best FAD and groove-bar JS at every crop position (Table 7). CLAP and chroma JS are mixed. BPE + YaRN has the best CLAP in the middle crop, while plain BPE with a sliding window has the best CLAP at the start and end, and the best chroma JS in the middle and end.</p>
+<p>Among the sliding-window baselines, BPE improves over no-BPE on CLAP, chroma JS and groove-bar JS at every position, but has a worse FAD in the middle and end crops. For every system, FAD, CLAP and chroma JS become worse from the start to the end of a piece. The groove-bar JS of BPE + YaRN also becomes worse toward the end, but stays better than that of every sliding-window baseline at every position.</p>
+<p>In summary, generating within a long native context gives better realisticness and more consistent rhythm across the whole piece than sliding-window generation. However, harmony and text adherence still degrade over the course of a piece for every system.</p>
+<h2 id="conclusion-and-future-work">Conclusion and future work</h2>
+<p>We applied BPE within each note of AMT tokenization, which requires no change to the model architecture and keeps the vocabulary at roughly the size of AMT's. On a 135M-parameter model, BPE improves all four quality metrics over an otherwise identical model without BPE, and nearly doubles generation speed. The BPE model also reaches a better FAD than the 1B MIDI-LLM with similar text adherence. These results suggest that small text-to-MIDI models with BPE are a practical option when generation speed and cost matter.</p>
+<p>We see three directions for future work:</p>
+<ul>
+<li><strong>Real-time and on-device generation.</strong> Our model generates music about seven times faster than playback on one GPU. This leaves room for streaming generation, accompaniment that follows a live player, or running the model in a browser or audio plugin.</li>
+<li><strong>Long-form coherence.</strong> BPE + YaRN generates long pieces with better FAD and more consistent rhythmic patterns than sliding-window generation with the baselines, but its harmony and text adherence still degrade over the course of a piece. Keeping them stable is the main remaining obstacle to generating full songs.</li>
+<li><strong>Harmony and rhythm.</strong> MIDI-LLM remains well ahead on both. Applying our tokenizer to a larger backbone would show how much of this gap is due to model size.</li>
+</ul>
+<h2 id="references">References</h2>
+<ol class="refs">
+<li id="ref-1" value="1">J. Thickstun, D. Hall, C. Donahue, and P. Liang, "Anticipatory music transformer," <em>Transactions on Machine Learning Research (TMLR)</em>, 2024.</li>
+<li id="ref-2" value="2">S.-L. Wu et al., "MIDI-LLM: Improving text-to-MIDI music generation via adapting large language models," in <em>Proc. International Society for Music Information Retrieval Conference (ISMIR)</em>, 2026. <a href="https://arxiv.org/abs/2511.03942">arXiv:2511.03942</a></li>
+<li id="ref-3" value="3">B. Peng, J. Quesnelle, H. Fan, and E. Shippole, "YaRN: Efficient context window extension of large language models," in <em>Proc. International Conference on Learning Representations (ICLR)</em>, 2024.</li>
+<li id="ref-4" value="4">A. Grattafiori et al., "The Llama 3 herd of models," arXiv:2407.21783, 2024.</li>
+<li id="ref-5" value="5">J. Liu et al., "Symphony generation with permutation invariant language model," in <em>Proc. ISMIR</em>, 2022.</li>
+<li id="ref-6" value="6">N. Fradet, N. Gutowski, F. Chhel, and J.-P. Briot, "Byte pair encoding for symbolic music," in <em>Proc. Conference on Empirical Methods in Natural Language Processing (EMNLP)</em>, 2023.</li>
+<li id="ref-7" value="7">Y.-S. Huang and Y.-H. Yang, "Pop Music Transformer: Beat-based modeling and generation of expressive pop piano compositions," in <em>Proc. ACM International Conference on Multimedia (ACM MM)</em>, 2020.</li>
+<li id="ref-8" value="8">N. Fradet et al., "MidiTok: A Python package for MIDI file tokenization," in <em>ISMIR Late-Breaking Demo</em>, 2021.</li>
+<li id="ref-9" value="9">C. Raffel, "Learning-based methods for comparing sequences, with applications to audio-to-MIDI alignment and matching," Ph.D. dissertation, Columbia University, 2016.</li>
+<li id="ref-10" value="10">K. J. M. Lee et al., "GigaMIDI dataset with features for expressive music performance detection," <em>Transactions of the International Society for Music Information Retrieval (TISMIR)</em>, 2025.</li>
+<li id="ref-11" value="11">L. Ben Allal et al., "SmolLM2: When smol goes big — data-centric training of a small language model," arXiv:2502.02737, 2025.</li>
+<li id="ref-12" value="12">R. Yuan et al., "ChatMusician: Understanding and generating music intrinsically with LLM," in <em>Findings of the Association for Computational Linguistics (ACL)</em>, 2024.</li>
+<li id="ref-13" value="13">J. Melechovsky, A. Roy, and D. Herremans, "MidiCaps: A large-scale MIDI dataset with text captions," in <em>Proc. ISMIR</em>, 2024.</li>
+<li id="ref-14" value="14">J. Xu et al., "Qwen2.5-Omni technical report," arXiv:2503.20215, 2025.</li>
+<li id="ref-15" value="15">K. Kilgour, M. Zuluaga, D. Roblek, and M. Sharifi, "Fréchet audio distance: A reference-free metric for evaluating music enhancement algorithms," in <em>Proc. Interspeech</em>, 2019.</li>
+<li id="ref-16" value="16">S. Hershey et al., "CNN architectures for large-scale audio classification," in <em>Proc. IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)</em>, 2017.</li>
+<li id="ref-17" value="17">Y. Wu et al., "Large-scale contrastive language-audio pretraining with feature fusion and keyword-to-caption augmentation," in <em>Proc. ICASSP</em>, 2023.</li>
+<li id="ref-18" value="18">S.-L. Wu and Y.-H. Yang, "The Jazz Transformer on the front line: Exploring the shortcomings of AI-composed music through quantitative measures," in <em>Proc. ISMIR</em>, 2020.</li>
+<li id="ref-19" value="19">F. Foscarin, J. Schlüter, and G. Widmer, "Beat This! Accurate beat tracking without DBN postprocessing," in <em>Proc. ISMIR</em>, 2024.</li>
+<li id="ref-20" value="20">W. Kwon et al., "Efficient memory management for large language model serving with PagedAttention," in <em>Proc. ACM Symposium on Operating Systems Principles (SOSP)</em>, 2023.</li>
+<li id="ref-21" value="21">J. Su et al., "RoFormer: Enhanced transformer with rotary position embedding," <em>Neurocomputing</em>, 2024.</li>
+</ol>
+</article>
+<footer><a href="https://jw6641--bpeyarn-live-web.us-east.modal.run/">Live demo</a> <span aria-hidden="true">·</span> <a href="https://junnuo3.github.io/BPE-on-AMT-MIDI/">Audio samples</a> <span aria-hidden="true">·</span> <a href="https://github.com/Junnuo3/BPE-on-AMT-MIDI">Code</a> <span aria-hidden="true">·</span> <a href="https://huggingface.co/Junnuo/BPE-on-AMT-MIDI">Model</a></footer>
+</main>
+</body>
+</html>

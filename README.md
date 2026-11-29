@@ -123,12 +123,13 @@ songs (`bpe_yarn` on Hugging Face; `python generate.py --variant bpe_yarn --prom
 
 Whole pieces, on the test split (three seeds):
 
-| Model | Context | Median length | FAD ↓ | CLAP ↑ | Chroma JS ↓ | Groove-bar JS ↓ |
-|---|---|---|---|---|---|---|
-| BPE | 2K | 21 s | **0.191 ± 0.012** | **0.302 ± 0.003** | **0.102 ± 0.004** | 0.202 ± 0.019 |
-| BPE + YaRN | 32K | **119 s** | 0.334 ± 0.012 | 0.278 ± 0.002 | 0.241 ± 0.006 | **0.175 ± 0.021** |
+| Model | Context | Music per training sequence | Median generated duration | FAD ↓ | CLAP ↑ | Chroma JS ↓ | Groove-bar JS ↓ |
+|---|---|---|---|---|---|---|---|
+| BPE | 2K | 34 s | 21 s | **0.191 ± 0.012** | **0.302 ± 0.003** | **0.102 ± 0.004** | 0.202 ± 0.019 |
+| BPE + YaRN | 32K | **191 s** | **119 s** | 0.334 ± 0.012 | 0.278 ± 0.002 | 0.241 ± 0.006 | **0.175 ± 0.021** |
 
-The real test songs have a median length of 195 s.
+The real test songs have a median length of 195 s. Music per training sequence is the median amount of
+music in one training sequence, measured on the test songs.
 
 30 s crops from the start, middle and end of long-form generations, each compared with the
 same crop of the real songs. The baselines generate with a sliding window (about 50% overlap)
